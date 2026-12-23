@@ -1,6 +1,6 @@
 {
   "name": "@teamdurbin/notify",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Send notifications from Durbin services: one call inside your own database transaction, through the queue outbox.",
   "license": "MIT",
   "repository": {
@@ -32,7 +32,7 @@
     "prepublishOnly": "npm run build && npm run test:unit"
   },
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
+    "access": "public"
   },
   "engines": {
     "node": ">=22"
