@@ -168,3 +168,7 @@ You get `sent`, `delivered`, `opened`, `clicked`, `failed`, `bounced`, `cancelle
 ## Test environment
 
 Nothing to change: with `QUEUE_ENV=test` the queue SDK writes to `test.notif.requested`, and the test notification service picks it up.
+
+## License
+
+MIT

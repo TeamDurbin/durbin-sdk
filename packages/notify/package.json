@@ -2,7 +2,7 @@
   "name": "@teamdurbin/notify",
   "version": "0.1.0",
   "description": "Send notifications from Durbin services: one call inside your own database transaction, through the queue outbox.",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/TeamDurbin/durbin-queue-sdk.git",
@@ -21,7 +21,8 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsup src/index.ts --format cjs,esm --dts --clean --target node22",

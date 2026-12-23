@@ -137,3 +137,7 @@ For a different table or column names, pass `outbox: { table, columns }` to `cre
 | `outbox_oldest_pending_seconds`, `queue_outbox_pending_rows`, `queue_outbox_published_total`, `queue_outbox_failed_total`, `queue_outbox_relay_errors_total` | outbox |
 
 Every metric carries an `env` label (`test` or `prod`, from `QUEUE_ENV`). Alert rules match `env="prod"` only, so test services never page anyone. The rules will live in `infra/monitoring/` (not rebuilt yet).
+
+## License
+
+MIT

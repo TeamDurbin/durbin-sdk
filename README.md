@@ -29,3 +29,7 @@ npm publish         # builds and runs the unit tests first
 ```
 
 Publish `queue` before `notify` when both change: `notify` lists `@teamdurbin/queue` as a peer dependency.
+
+## License
+
+[MIT](LICENSE)

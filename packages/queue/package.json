@@ -2,7 +2,7 @@
   "name": "@teamdurbin/queue",
   "version": "0.2.1",
   "description": "Thin SDK over Kafka for Durbin services: envelope, schema validation, outbox relay, consumers with retry and DLQ.",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/TeamDurbin/durbin-queue-sdk.git",
@@ -21,7 +21,8 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsup src/index.ts --format cjs,esm --dts --clean",
