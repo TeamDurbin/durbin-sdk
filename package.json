@@ -1,0 +1,27 @@
+{
+  "name": "durbin-queue-sdk",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Durbin SDKs: @teamdurbin/queue (Kafka envelope, schemas, outbox, consumers) and @teamdurbin/notify (send notifications through the queue outbox).",
+  "license": "UNLICENSED",
+  "workspaces": [
+    "packages/queue",
+    "packages/notify"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "npm run build -w @teamdurbin/queue && npm run build -w @teamdurbin/notify",
+    "typecheck": "npm run build -w @teamdurbin/queue && npm run typecheck --workspaces --if-present",
+    "test:unit": "npm run test:unit --workspaces --if-present",
+    "check": "npm run typecheck && npm run test:unit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "tsup": "^8.5.1",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

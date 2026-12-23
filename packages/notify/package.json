@@ -1,0 +1,48 @@
+{
+  "name": "@teamdurbin/notify",
+  "version": "0.1.0",
+  "description": "Send notifications from Durbin services: one call inside your own database transaction, through the queue outbox.",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TeamDurbin/durbin-queue-sdk.git",
+    "directory": "packages/notify"
+  },
+  "type": "commonjs",
+  "main": "./dist/index.js",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format cjs,esm --dts --clean --target node22",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run",
+    "test:unit": "vitest run",
+    "prepublishOnly": "npm run build && npm run test:unit"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "peerDependencies": {
+    "@teamdurbin/queue": ">=0.2.1 <1"
+  },
+  "devDependencies": {
+    "@teamdurbin/queue": "^0.2.1",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "uuid": "^14.0.3"
+  }
+}

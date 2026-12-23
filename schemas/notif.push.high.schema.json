@@ -1,0 +1,43 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "notif.push.high",
+  "description": "One delivery to send. Key: deliveryId. The worker loads the rendered message and recipient from deliveries (PostgreSQL); no addresses or message text on Kafka. High priority (OTP, security): read before notif.push.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "deliveryId",
+    "notificationId",
+    "userId",
+    "channel"
+  ],
+  "properties": {
+    "deliveryId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Delivery row id, notificationId:channel. Also the provider idempotency key."
+    },
+    "notificationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "One notification per (request eventId, user)."
+    },
+    "userId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "Recipient user id."
+    },
+    "channel": {
+      "type": "string",
+      "enum": [
+        "push"
+      ]
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Set on re-sends from admin; 0 or omitted for the first."
+    }
+  }
+}

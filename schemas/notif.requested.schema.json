@@ -1,0 +1,124 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "notif.requested",
+  "description": "Ask the notification service to notify users. Key: tenantId:entityId (events for one entity stay in order). eventId, tenantId and occurredAt come from the envelope.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventType",
+    "recipients",
+    "data"
+  ],
+  "properties": {
+    "eventType": {
+      "description": "Selects the templates, e.g. order.shipped, auth.otp, payment.failed.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*$"
+    },
+    "recipients": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "userId"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "email": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 254,
+            "description": "Email address.",
+            "format": "email"
+          },
+          "phone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16,
+            "description": "E.164 phone number, e.g. +919876543210.",
+            "pattern": "^\\+[1-9][0-9]{6,14}$"
+          },
+          "pushTokens": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "minLength": 10,
+              "maxLength": 4096
+            },
+            "description": "FCM registration tokens of the user's devices (web, Android, iOS), newest first. The product keeps them; push uses the first 3."
+          },
+          "locale": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 35,
+            "description": "BCP 47 locale, e.g. en-IN. Picks the template locale.",
+            "pattern": "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+          },
+          "tz": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "IANA time zone, e.g. Asia/Kolkata. Used for quiet hours."
+          },
+          "quietStart": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 5,
+            "description": "Quiet hours start, local HH:MM (needs tz). Set together with quietEnd.",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+          },
+          "quietEnd": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 5,
+            "description": "Quiet hours end, local HH:MM; may be earlier than quietStart (overnight). Normal-priority sends wait until then.",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+          }
+        }
+      },
+      "description": "Who to notify, with the contact details and settings each channel needs. The notification service keeps no user profiles."
+    },
+    "data": {
+      "description": "Template variables. IDs and facts the templates need, no secrets.",
+      "type": "object"
+    },
+    "channels": {
+      "description": "Limit to these channels. Omitted: every channel whose template is enabled by default.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "push",
+          "email",
+          "sms"
+        ]
+      }
+    },
+    "priority": {
+      "description": "high: OTP and security. Uses the .high topics and ignores quiet hours.",
+      "type": "string",
+      "enum": [
+        "high",
+        "normal"
+      ],
+      "default": "normal"
+    },
+    "sendAt": {
+      "description": "Send later (ISO 8601 with offset). Omitted or in the past: send now.",
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

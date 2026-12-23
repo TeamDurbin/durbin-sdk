@@ -1,0 +1,51 @@
+{
+  "name": "@teamdurbin/queue",
+  "version": "0.2.1",
+  "description": "Thin SDK over Kafka for Durbin services: envelope, schema validation, outbox relay, consumers with retry and DLQ.",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TeamDurbin/durbin-queue-sdk.git",
+    "directory": "packages/queue"
+  },
+  "type": "commonjs",
+  "main": "./dist/index.js",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format cjs,esm --dts --clean",
+    "typecheck": "tsc --noEmit -p .",
+    "test:unit": "node --test --import tsx \"test/unit/**/*.test.ts\"",
+    "test:integration": "node --test --test-concurrency=1 --import tsx \"test/integration/**/*.test.ts\"",
+    "prepublishOnly": "npm run build && npm run test:unit"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@confluentinc/kafka-javascript": "^1.11.1",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "ulid": "^3.0.2"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1",
+    "reflect-metadata": "^0.2.2",
+    "typeorm": "^0.3.31"
+  }
+}

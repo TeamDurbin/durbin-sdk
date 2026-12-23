@@ -1,0 +1,109 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "notif.status",
+  "description": "Public delivery status for other services. Key: deliveryId (one delivery stays in order). Statuses only move forward.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "deliveryId",
+    "notificationId",
+    "requestEventId",
+    "eventType",
+    "userId",
+    "channel",
+    "status",
+    "at"
+  ],
+  "properties": {
+    "deliveryId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Delivery row id, notificationId:channel."
+    },
+    "notificationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "requestEventId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "eventId of the notif.requested event this came from, for correlation."
+    },
+    "eventType": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "eventType from the request, e.g. order.shipped."
+    },
+    "requestSource": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "Service that sent the request (its queue service name)."
+    },
+    "userId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "Recipient user id."
+    },
+    "channel": {
+      "type": "string",
+      "enum": [
+        "push",
+        "email",
+        "sms"
+      ]
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "high",
+        "normal"
+      ],
+      "description": "The request priority: high for OTP and security."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "sent",
+        "delivered",
+        "opened",
+        "clicked",
+        "failed",
+        "bounced",
+        "cancelled",
+        "suppressed",
+        "dead_lettered"
+      ]
+    },
+    "provider": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50,
+      "description": "fcm, smtp or twilio."
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 500,
+      "description": "Short failure or suppression reason; no personal data."
+    },
+    "invalidTokens": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "description": "Push only: device tokens FCM reported as no longer valid (app uninstalled, token expired). Delete them on your side."
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the status changed."
+    }
+  }
+}
