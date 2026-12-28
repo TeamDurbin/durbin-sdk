@@ -1,6 +1,7 @@
 import { createQueue, type Queue } from '@teamdurbin/queue';
 import { describe, expect, it, vi } from 'vitest';
-import { createNotifier, ids, NotifyError, TOPICS } from '../src/index';
+import { ids, NotifyError, TOPICS } from '../src/index';
+import { createNotifier } from '../src/outbox';
 
 /** A queue that never connects (no Kafka): outbox() only writes SQL through the executor we pass. */
 function offlineQueue(service = 'orders-api'): Queue {
@@ -116,6 +117,55 @@ describe('notify.send', () => {
     const res = await createNotifier({ queue }).sendNow({ event: 'report.ready', to: 'u1' });
     expect(publish).toHaveBeenCalledWith('notif.requested', expect.objectContaining({ key: 'durbin:u1' }));
     expect(res.eventId).toBe('01JF7Z5V8Q4ZK3M9X2N6P0R1ST');
+  });
+});
+
+describe('a notifier that creates its own queue', () => {
+  const base = {
+    service: 'orders-api',
+    logger: { debug() {}, info() {}, warn() {}, error() {} },
+    env: { QUEUE_ENV: 'test', QUEUE_BROKERS: 'localhost:1', QUEUE_DEFAULT_TENANT: 'durbin' },
+  };
+  const db = { transaction: async <T>(work: (tx: any) => Promise<T>) => work({ query: async () => [] }) };
+
+  it('sends without a queue being passed in', async () => {
+    const { rows, tx } = recorder();
+    await createNotifier({ ...base, db }).send(tx, { event: 'order.shipped', to: 'u1' });
+    await createNotifier({ ...base, db, tenantId: 'acme' }).send(tx, { event: 'order.shipped', to: 'u1' });
+    expect(rows[0]!.envelope).toMatchObject({ source: 'orders-api', tenantId: 'durbin' });
+    expect(rows.map((r) => r.key)).toEqual(['durbin:u1', 'acme:u1']);
+  });
+
+  it('start() runs the relay on db and starts the queue; stop() stops it', async () => {
+    const notify = createNotifier({ ...base, db });
+    const relay = vi.spyOn(notify.queue, 'startOutboxRelay').mockReturnValue({} as never);
+    const start = vi.spyOn(notify.queue, 'start').mockResolvedValue();
+    const stop = vi.spyOn(notify.queue, 'stop').mockResolvedValue();
+    await notify.start();
+    expect(relay).toHaveBeenCalledExactlyOnceWith({ db });
+    expect(start).toHaveBeenCalledOnce();
+    await notify.stop();
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it('refuses send() without db, because nothing would publish the row', async () => {
+    const { rows, tx } = recorder();
+    await expect(createNotifier(base).send(tx, { event: 'x', to: 'u1' })).rejects.toThrow(/db/);
+    expect(rows).toHaveLength(0);
+  });
+
+  it('leaves a shared queue for the service to start and stop', async () => {
+    const queue = offlineQueue();
+    const start = vi.spyOn(queue, 'start');
+    const notify = createNotifier({ queue });
+    expect(notify.queue).toBe(queue);
+    await expect(notify.start()).rejects.toThrow(/queue\.start\(\)/);
+    await expect(notify.stop()).rejects.toThrow(/queue\.stop\(\)/);
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('needs a service or a queue', () => {
+    expect(() => createNotifier({} as never)).toThrow(NotifyError);
   });
 });
 

@@ -5,7 +5,7 @@ Two npm packages, published to GitHub Packages under `@teamdurbin`:
 | Package | Folder | What it does |
 |---|---|---|
 | `@teamdurbin/queue` | [packages/queue](packages/queue) | Thin SDK over Kafka: event envelope, schema validation, outbox relay, consumers with retry and DLQ. |
-| `@teamdurbin/notify` | [packages/notify](packages/notify) | Send notifications from a service in one call inside your own database transaction, through the queue outbox. |
+| `@teamdurbin/notify` | [packages/notify](packages/notify) | Send notifications from an app in one HTTP call, or inside your own database transaction through the queue outbox. |
 
 `schemas/` holds the notification topics' JSON schemas; the notify tests check the types against them.
 
@@ -28,7 +28,7 @@ npm version patch
 npm publish         # builds and runs the unit tests first
 ```
 
-Publish `queue` before `notify` when both change: `notify` lists `@teamdurbin/queue` as a peer dependency.
+Publish `queue` before `notify` when both change: `notify` lists `@teamdurbin/queue` as an optional peer dependency.
 
 ## License
 

@@ -1,14 +1,32 @@
 # @teamdurbin/notify
 
-Send notifications (push to the web and mobile apps, email, and SMS for OTPs) from any Durbin service with one call inside your own database transaction. It writes to the queue outbox you already run with [`@teamdurbin/queue`](https://github.com/TeamDurbin/queue-sdk), so a notification goes out only if your change commits, and is never lost if Kafka is down.
+Send notifications (push to the web and mobile apps, email, and SMS for OTPs) from any Durbin app with one call:
 
-You don't render messages, pick providers or handle retries: the notification service does that from the templates in the Notification Console.
+```ts
+import { createNotifier } from "@teamdurbin/notify";
+
+const notify = createNotifier({ url: process.env.NOTIFY_URL, apiKey: process.env.NOTIFY_API_KEY });
+
+await notify.send({ event: "order.shipped", to: { userId, email, pushTokens }, data: { orderId } });
+```
+
+You don't render messages, pick providers or handle delivery retries: the notification service does that from the templates in the Notification Console.
+
+There are two ways to send. Start with HTTP.
+
+| | HTTP: `@teamdurbin/notify` | Outbox: `@teamdurbin/notify/outbox` |
+|---|---|---|
+| Your app needs | A URL and an API key | Kafka access, an outbox table and `@teamdurbin/queue` |
+| When you send | After your change is committed | Inside your database transaction |
+| Can a notification get lost? | Yes, if your app crashes between the commit and the send, or the service stays down longer than the retries | No: it goes out if, and only if, your change commits |
+| Delivery status | Ask with `notify.status(id)` | Subscribe with `notify.onStatus()` |
+
+Use the outbox for messages that must never be lost, such as payments.
 
 ## Before you start
 
-1. Your service already uses `@teamdurbin/queue` with its outbox relay running (`queue.startOutboxRelay(...)`).
-2. In the **Queue Console**, ask to be approved as a writer on the shared topic `notif.requested`.
-3. In the **Notification Console**, make sure templates exist for your event types (e.g. `order.shipped` for email and push).
+1. Ask a **Notification Console** admin for an API key (App keys → Create a key). Keep it on your server: anyone with it can send as your app.
+2. There too, make sure templates exist for your event types (e.g. `order.shipped` for email and push).
 
 ## Install
 
@@ -18,31 +36,21 @@ npm install @teamdurbin/notify
 
 Same `.npmrc` as `@teamdurbin/queue` (GitHub Packages, `@teamdurbin` scope). Node 22 or later.
 
-## Set up once
-
-```ts
-import { createQueue } from "@teamdurbin/queue";
-import { createNotifier } from "@teamdurbin/notify";
-
-export const queue = createQueue({ service: "orders-api", obs });
-export const notify = createNotifier({ queue });
-```
-
 ## Send
 
 ```ts
-await dataSource.transaction(async (tx) => {
-  await tx.save(order);
-  await notify.send(tx, {
-    event: "order.shipped",
-    to: { userId: user.publicId, email: user.email, phone: user.phone, locale: "en-IN", tz: "Asia/Kolkata" },
-    entityId: order.publicId,                 // keeps notifications about one order in order
-    data: { orderId: order.publicId, eta: "19 Dec" },
-  });
+await dataSource.transaction((tx) => tx.save(order));
+
+await notify.send({
+  event: "order.shipped",
+  to: { userId: user.publicId, email: user.email, phone: user.phone, locale: "en-IN", tz: "Asia/Kolkata" },
+  entityId: order.publicId,                 // keeps notifications about one order in order
+  data: { orderId: order.publicId, eta: "19 Dec" },
+  idempotencyKey: `order-shipped:${order.publicId}`,
 });
 ```
 
-`tx` is a TypeORM `EntityManager`, a `pg` client, or anything with `query(sql, params)`, the same as `queue.outbox(tx)`.
+Send after the commit, not inside the transaction: a rollback cannot take back an HTTP call.
 
 | Field | |
 |---|---|
@@ -53,13 +61,23 @@ await dataSource.transaction(async (tx) => {
 | `channels` | Limit to these: `push`, `email`, `sms`. Default: every channel whose template is on by default. |
 | `priority` | `"high"` for OTP and security: a separate fast lane, and it ignores quiet hours. |
 | `sendAt` | `Date` or ISO string to send later. Cancel with `DELETE /v1/notifications/:id/schedule`. |
-| `idempotencyKey` | The same key is one notification however often you send it, e.g. `payment-failed:${payment.id}`. |
+| `idempotencyKey` | The same key is one notification however often you send it, e.g. `payment-failed:${payment.id}`. 8–200 characters, no spaces. Keys are shared by all apps of a tenant. |
 
-It returns `{ eventId, notifications: [{ userId, notificationId }] }`. Store `notificationId` if you want to show its status later.
+It returns `{ eventId, notifications: [{ userId, notificationId }] }` once the service has stored the request. Keep `notificationId` if you want to show its status later.
 
-Without a database change (a cron job, a script), `await notify.sendNow({...})` publishes straight to Kafka.
+### When a send fails
 
-Bad input throws `NotifyError` before anything is written; data that doesn't match the topic schema throws `SchemaError` from the queue SDK. Both should fail your transaction.
+`send()` tries up to 4 times, 5 seconds each, when the service is unreachable or busy (`retries` and `timeoutMs` in `createNotifier` change that). The attempts share one idempotency key, so a retry never sends twice. After that, or when the service refuses the request, it throws `NotifyError`:
+
+| `status` | `code` | Meaning |
+|---|---|---|
+| – | – | Bad input; nothing was sent |
+| – | `unreachable` | No answer. Send again later |
+| 401 | `unauthorized` | The API key is wrong or revoked |
+| 422 | `idempotency_key_reused` | This `idempotencyKey` was used before with different content |
+| other | from the service | See the message |
+
+If the send happens in a user's request, decide whether that request should fail with it; often it is better to log the error. To send again safely from your own job, pass the same `idempotencyKey` and the same content. One request may be at most 256 KB.
 
 ## Recipients
 
@@ -103,47 +121,33 @@ DELETE FROM push_devices WHERE tenant_id = $1 AND token = $2;
 **3. Pass the newest tokens with each send.** Use only tokens seen in the last 60 days, so old phones drop off by themselves:
 
 ```ts
-const devices = await tx.query(
+const devices = await db.query(
   `SELECT token FROM push_devices
     WHERE tenant_id = $1 AND user_id = $2 AND last_seen_at > now() - interval '60 days'
     ORDER BY last_seen_at DESC LIMIT 10`, [tenantId, user.publicId]);
 
-await notify.send(tx, {
+await notify.send({
   event: "asset.assigned",
   to: { userId: user.publicId, email: user.email, pushTokens: devices.rows.map((d) => d.token) },
   data: { assetId: asset.publicId, assetName: asset.name },
 });
 ```
 
-**4. Delete tokens FCM rejects.** When an app is uninstalled, its token stops working. The push's final status (`sent`, `failed` or `dead_lettered`) then carries `invalidTokens`. Delete those rows, so that dead tokens don't take the 3 places:
+**4. Delete tokens FCM rejects.** When an app is uninstalled, its token stops working. The push delivery then lists it in `invalidTokens`, in `notify.status()` and in `onStatus()`. Delete those rows, so that dead tokens don't take the 3 places:
 
 ```ts
-notify.onStatus({ group: "assets-api-notif-status", idempotency: { db: dataSource } }, async (status, ctx, envelope) => {
-  if (status.invalidTokens?.length) {
-    await ctx.tx!.query("DELETE FROM push_devices WHERE tenant_id = $1 AND token = ANY($2)", [envelope.tenantId, status.invalidTokens]);
-  }
-});
+const info = await notify.status(notificationId);
+const dead = info?.deliveries.flatMap((d) => d.invalidTokens ?? []) ?? [];
+if (dead.length) await db.query("DELETE FROM push_devices WHERE tenant_id = $1 AND token = ANY($2)", [tenantId, dead]);
 ```
 
-Without a status subscription the 60-day rule still drops them, just later.
+If you skip this, the 60-day rule still drops them, just later.
 
 **The apps never call the notification service.** They talk only to your API, so they need no notification token. The Firebase web config, the `firebase-messaging-sw.js` service worker and the mobile Firebase files all come from the shared Firebase project.
 
 ## Notification history in your app
 
-The notification service keeps no in-app inbox. If your app shows a notification list, keep it in your own database. Write the row in the same transaction as the send, with the text your app wants to show:
-
-```ts
-await dataSource.transaction(async (tx) => {
-  const { notifications } = await notify.send(tx, { event: "asset.assigned", to: { userId, pushTokens }, data });
-  await tx.insert(NotificationHistory, {
-    userId, notificationId: notifications[0].notificationId,
-    title: `${asset.name} assigned to you`, link: `/assets/${asset.publicId}`, readAt: null,
-  });
-});
-```
-
-Keep `notificationId` on the row if you want to show its delivery status later.
+The notification service keeps no in-app inbox. If your app shows a notification list, keep it in your own database, with the text your app wants to show. Put `notificationId` on the row if you want to show its delivery status later.
 
 ## SMS is for OTPs only
 
@@ -157,17 +161,84 @@ Otherwise the SMS channel is skipped for that request (`suppressed`, reason `sms
 ## Delivery status (optional)
 
 ```ts
-notify.onStatus({ group: "orders-api-notif-status", idempotency: { db: dataSource } }, async (status, ctx) => {
-  if (status.status === "failed" && status.channel === "email") { /* ... */ }
-});
+const info = await notify.status(notificationId);
+// { id, eventId, userId, eventType, priority, status, sendAt, cancelledAt, createdAt,
+//   deliveries: [{ channel: "email", status: "sent", lastError: null, ... }, { channel: "push", ..., invalidTokens: [...] }] }
+```
+
+A delivery ends as `sent`, `delivered`, `opened`, `clicked`, `failed`, `bounced`, `cancelled`, `suppressed` or `dead_lettered`; before that it is `queued`, `scheduled`, `sending` or `retrying`. `lastError` says why it failed or was skipped.
+
+You see only what your own app sent. The result is `undefined` for a notification the service doesn't have: it is not processed yet (try again in a moment), another app sent it, or its event has no template.
+
+## Send inside your transaction (outbox)
+
+`@teamdurbin/notify/outbox` writes the request to an outbox table in your database, in your own transaction. [`@teamdurbin/queue`](https://github.com/TeamDurbin/queue-sdk) then publishes it to Kafka in the background, so the notification goes out only if your change commits, and is not lost if Kafka is down.
+
+```
+npm install @teamdurbin/notify @teamdurbin/queue
+```
+
+In the **Queue Console**, register your service, copy its `QUEUE_*` settings into its environment, and ask to be approved as a writer on the shared topic `notif.requested`. No API key is needed.
+
+```ts
+import { createNotifier } from "@teamdurbin/notify/outbox";
+
+export const notify = createNotifier({ service: "orders-api", obs, db: dataSource });
+
+await notify.start();                              // once at boot, after any onStatus() calls
+process.on("SIGTERM", () => notify.stop());
+```
+
+`db` is the database your transactions run on: a TypeORM `DataSource`, or `pgTransactionRunner(pool)` for `pg`. `start()` publishes the outbox rows that `send()` writes; until it runs, they wait in the table. For readiness checks use `notify.queue.readinessCheck()`.
+
+Create the outbox table in a migration (skip this if your service already has one):
+
+```ts
+import { OUTBOX_TABLE_SQL } from "@teamdurbin/notify/outbox";
+
+for (const sql of OUTBOX_TABLE_SQL) await queryRunner.query(sql);
+```
+
+**Already using `@teamdurbin/queue` in this service?** Pass your queue instead, so both share one connection and one relay. You then start and stop the queue yourself, not the notifier:
+
+```ts
+export const notify = createNotifier({ queue });
+queue.startOutboxRelay({ db: dataSource });
 await queue.start();
 ```
 
-You get `sent`, `delivered`, `opened`, `clicked`, `failed`, `bounced`, `cancelled`, `suppressed` and `dead_lettered` for the notifications your service requested (`all: true` for everyone's). Each status carries `deliveryId`, `notificationId`, `requestEventId` (the `eventId` that `send()` returned), `eventType`, `channel`, `priority` and, for failures, a short `reason`. Push statuses also carry `invalidTokens` when FCM rejected some of the devices (see above). The group must be approved in the Queue Console as a subscription to `notif.status`.
+`send()` takes your transaction first, then the same fields as above. Rows you write with it, such as a notification history, commit together with it:
 
-## Test environment
+```ts
+await dataSource.transaction(async (tx) => {
+  await tx.save(payment);
+  const { notifications } = await notify.send(tx, { event: "payment.received", to: { userId, email }, data: { paymentId } });
+  await tx.insert(NotificationHistory, { userId, notificationId: notifications[0].notificationId, title: "Payment received" });
+});
+```
 
-Nothing to change: with `QUEUE_ENV=test` the queue SDK writes to `test.notif.requested`, and the test notification service picks it up.
+`tx` is a TypeORM `EntityManager`, a `pg` client, or anything with `query(sql, params)`. Without a database change (a cron job, a script), `await notify.sendNow({...})` publishes straight to Kafka.
+
+Bad input throws `NotifyError` before anything is written; data that doesn't match the topic schema throws `SchemaError` from the queue SDK. Both should fail your transaction.
+
+**Statuses** arrive as events:
+
+```ts
+notify.onStatus({ group: "orders-api-notif-status", idempotency: { db: dataSource } }, async (status, ctx, envelope) => {
+  if (status.status === "failed" && status.channel === "email") { /* ... */ }
+  if (status.invalidTokens?.length) {
+    await ctx.tx!.query("DELETE FROM push_devices WHERE tenant_id = $1 AND token = ANY($2)", [envelope.tenantId, status.invalidTokens]);
+  }
+});
+```
+
+You get the final statuses listed above for the notifications your service requested (`all: true` for everyone's). Each carries `deliveryId`, `notificationId`, `requestEventId` (the `eventId` that `send()` returned), `eventType`, `channel`, `priority` and, for failures, a short `reason`. The group must be approved in the Queue Console as a subscription to `notif.status`.
+
+**Test environment:** with `QUEUE_ENV=test` the queue SDK writes to `test.notif.requested`, and the test notification service picks it up. (Over HTTP, use the test service's URL and a key made in its console.)
+
+## Upgrading from 0.1
+
+`createNotifier({ queue })` moved: import it from `@teamdurbin/notify/outbox`, and list `@teamdurbin/queue` in your own `package.json`. Nothing else about it changed.
 
 ## License
 

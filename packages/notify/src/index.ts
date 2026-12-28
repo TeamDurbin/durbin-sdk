@@ -1,5 +1,9 @@
-// @teamdurbin/notify — public API.
-export { createNotifier, Notifier, NotifyError, type NotifierOptions, type SendInput, type SendResult, type StatusSubscribeOptions } from './notifier';
+// @teamdurbin/notify — public API. Nothing here may import @teamdurbin/queue: apps that send over HTTP don't install it.
+export {
+  createNotifier, Notifier,
+  type NotifierOptions, type DeliveryInfo, type NotificationInfo,
+} from './client';
+export { NotifyError, type SendInput, type SendResult } from './request';
 export {
   CHANNELS, MAX_PUSH_DEVICES, MAX_PUSH_TOKENS, PRIORITIES, PUBLIC_STATUSES, TOPICS,
   type Channel, type ExternalChannel, type Priority, type Topic, type Contact, type Recipient,
