@@ -148,10 +148,23 @@ describe('a notifier that creates its own queue', () => {
     expect(stop).toHaveBeenCalledOnce();
   });
 
-  it('refuses send() without db, because nothing would publish the row', async () => {
+  it('send() works without db, and warns once that another relay must publish the rows', async () => {
     const { rows, tx } = recorder();
-    await expect(createNotifier(base).send(tx, { event: 'x', to: 'u1' })).rejects.toThrow(/db/);
-    expect(rows).toHaveLength(0);
+    const notify = createNotifier({ ...base, logger: { ...base.logger, warn() {} } });
+    const warn = vi.spyOn(notify.queue.logger, 'warn');
+    await notify.send(tx, { event: 'x', to: 'u1' });
+    await notify.send(tx, { event: 'x', to: 'u2' });
+    expect(rows.map((r) => r.key)).toEqual(['durbin:u1', 'durbin:u2']);
+    expect(warn).toHaveBeenCalledExactlyOnceWith({}, expect.stringContaining('another relay'));
+  });
+
+  it('start() without db starts the queue but no relay', async () => {
+    const notify = createNotifier(base);
+    const relay = vi.spyOn(notify.queue, 'startOutboxRelay');
+    const start = vi.spyOn(notify.queue, 'start').mockResolvedValue();
+    await notify.start();
+    expect(relay).not.toHaveBeenCalled();
+    expect(start).toHaveBeenCalledOnce();
   });
 
   it('leaves a shared queue for the service to start and stop', async () => {

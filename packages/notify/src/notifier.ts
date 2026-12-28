@@ -10,8 +10,8 @@ import { NotifyError, sendResult, toRequest, type SendInput as BaseSendInput, ty
 /** The notifier creates and runs its own queue: call start() once at boot and stop() on shutdown. */
 export interface StandaloneNotifierOptions extends Omit<CreateQueueOptions, 'defaultTenantId'> {
   /**
-   * Database holding the outbox table: a TypeORM DataSource, or pgTransactionRunner(pool). start() runs the
-   * outbox relay on it. Required for send(); leave it out only if you just use sendNow() or onStatus().
+   * Optional. Database holding the outbox table: a TypeORM DataSource, or pgTransactionRunner(pool). start() runs
+   * the outbox relay on it. Without it, send() still writes the row, but another relay on the same table must publish it.
    */
   db?: TransactionRunner;
   /** Default tenant; falls back to QUEUE_DEFAULT_TENANT. */
@@ -57,6 +57,7 @@ export class Notifier {
   private readonly standalone: boolean;
   private readonly db: TransactionRunner | undefined;
   private readonly tenantId: string | undefined;
+  private warnedNoRelay = false;
 
   constructor(options: NotifierOptions) {
     this.tenantId = options.tenantId;
@@ -86,11 +87,12 @@ export class Notifier {
 
   /** Writes the request to the outbox in your transaction. */
   async send(tx: SqlExecutor, input: SendInput): Promise<SendResult> {
-    if (this.standalone && !this.db) {
-      throw new NotifyError('send() needs createNotifier({ db }): without it nothing publishes the outbox row');
-    }
     const { publish, result } = this.prepare(input);
     const envelope = await this.queue.outbox(tx).add(TOPICS.requested, publish);
+    if (this.standalone && !this.db && !this.warnedNoRelay && !this.queue.health().relay) {
+      this.warnedNoRelay = true;
+      this.queue.logger.warn({}, 'notify.send() without createNotifier({ db }): this notifier does not publish outbox rows, so another relay must');
+    }
     return result(envelope.eventId);
   }
 
